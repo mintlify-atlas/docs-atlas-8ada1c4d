@@ -1,0 +1,91 @@
+---
+title: "Sprite Pipeline: video-to-sprite-sheet workflow overview"
+description: "Sprite Pipeline converts animation videos into clean, game-ready horizontal sprite sheets using a reproducible set of Python tools and folder conventions."
+---
+
+Sprite Pipeline is a reusable video-to-sprite-sheet workflow for game developers and technical artists who need consistent, promotion-ready `256 x 256` horizontal sprite strips from character animation footage. It provides Python tools for frame extraction, background matting, sheet assembly, and gallery viewing — all organized around a predictable workspace structure so every pass produces auditable outputs before anything reaches a game project.
+
+## What the pipeline does
+
+The pipeline takes an animation video (typically a Kling MP4 or equivalent) and produces a clean horizontal PNG sprite sheet, individual cleaned cell frames, a visual preview, and a validation JSON report. Each stage is a separate tool call so you can inspect and approve outputs before moving to the next step.
+
+The default target is a 12-frame sheet at `256 x 256` pixels per cell. A 24-frame reference sheet can be kept alongside it when smoother animation is useful for comparison.
+
+## Pipeline overview
+
+The full production path moves through five stages:
+
+1. **Extract** — FFmpeg pulls ordered RGB PNG frames from the source video into `work/extracted/<character>/<action>/`.
+2. **Matte** — An optional light-background removal pass writes transparent PNGs to `work/matted/<character>/<action>/` for Kling clips with off-white backgrounds.
+3. **Build** — `tools/animation_pipeline.py` normalizes frames into a horizontal strip, writes individual cells, a preview, and a report.
+4. **Review** — Inspect the preview PNG and JSON report before promoting anything.
+5. **Promote** — Approved sheets and frames move to `Final Sprite Sheets/<GameName>/<CharacterName>/<animation>/`.
+
+## Key tools
+
+The `tools/` directory contains the full set of processing utilities:
+
+| Tool | Purpose |
+|---|---|
+| `extract_frames_ffmpeg.py` | Calls FFmpeg to extract ordered PNG frames from a video at a target FPS |
+| `matte_light_background.py` | Estimates and removes light/off-white backgrounds from extracted frames |
+| `animation_pipeline.py` | Builds the horizontal sprite strip, individual frames, preview, and report |
+| `build_sprite_gallery_manifest.py` | Scans `Final Sprite Sheets/` and regenerates the viewer manifest |
+
+Additional utilities in `tools/` handle contact sheets, resizing, cleanup and repack, and other one-off conversions.
+
+## Workspace folder structure
+
+The repo ships with empty placeholder folders that define the expected layout:
+
+```text
+Videos/                          # Source animation videos
+  To Be Processed/
+  Processed/
+work/                            # All intermediate outputs (gitignored)
+  extracted/<character>/<action>/
+  matted/<character>/<action>/
+  sheets/<character>/<action>/
+  frames/<character>/<action>/
+  previews/
+  reports/
+Final Sprite Sheets/             # Approved outputs only
+  <GameName>/<CharacterName>/<animation>/
+    sheets/
+    frames/<frame-count>f_256/
+Cleanup/                         # Discarded intermediates (gitignored)
+```
+
+Each stage writes into its own subtree so outputs from different passes never collide.
+
+## When to use this pipeline
+
+Use Sprite Pipeline when you need to:
+
+- Convert Kling or other AI-generated animation clips into game-ready sprite sheets
+- Maintain consistent camera scale across idle, attack, and effect-heavy animations from the same character
+- Produce validated, auditable sheets that can be inspected before promotion
+- Manage a library of sheets with a browser-based viewer
+
+It is not a general video segmentation tool. If your source footage has complex backgrounds that FFmpeg and the provisional matte cannot handle, remove the background before feeding frames into `animation_pipeline.py`.
+
+<Note>
+  Keep generated materials out of this repo. Source videos, extracted frames, matted frames, previews, reports, final sheets, and game art are gitignored by default. Only promote tiny, intentional, text-documented reference outputs that are required to explain or test pipeline behavior.
+</Note>
+
+## Explore the pipeline
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install dependencies and run your first full extraction-to-sheet pass with copy-paste CLI commands.
+  </Card>
+  <Card title="Building sprite sheets" icon="film" href="/pipeline/building-sprite-sheets">
+    Canonical workflow reference covering background modes, layout modes, validation rules, and promotion criteria.
+  </Card>
+  <Card title="Workspace conventions" icon="folder" href="/reference/workspace-conventions">
+    Full workspace layout reference with naming rules for extracted frames, matted frames, and promoted sheets.
+  </Card>
+  <Card title="Validation and promotion" icon="eye" href="/pipeline/validation-and-promotion">
+    Review the validation report and promote approved sheets to the Final Sprite Sheets folder.
+  </Card>
+</CardGroup>

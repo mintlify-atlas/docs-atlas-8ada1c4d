@@ -1,0 +1,175 @@
+---
+title: "Sprite Pipeline CLI tool reference: all seven scripts"
+description: "All seven Python CLI tools in tools/ — what each one does, its basic invocation, and a full flag list for the primary pipeline tools."
+---
+
+The `tools/` directory contains seven Python scripts that cover the full video-to-sprite-sheet workflow, plus `sprite_viewer.html` for browsing promoted sheets in a browser. The three primary pipeline tools handle extraction, matting, and sheet building. The four utility tools handle frame selection, contact sheets, resizing, and gallery manifest generation.
+
+## Primary pipeline tools
+
+<CardGroup cols={1}>
+  <Card title="animation_pipeline.py" icon="wand-magic-sparkles">
+    Core pipeline tool. Reads a directory of extracted frames (or a legacy sheet/atlas), removes chroma or alpha backgrounds, lays out `256 × 256` cells, writes a horizontal sprite strip, individual frame PNGs, a checker-board preview sheet, and a JSON validation report with silhouette-diff and motion-pop analysis.
+
+    ```bash
+    python tools/animation_pipeline.py \
+      --source-frames-dir work/extracted/warrior/idle \
+      --output "Final Sprite Sheets/Conquest/Warrior/idle/sheets/idle.png" \
+      --preview work/previews/warrior_idle_preview.png \
+      --frames-dir "Final Sprite Sheets/Conquest/Warrior/idle/frames/8f_256" \
+      --report work/reports/warrior_idle_report.json
+    ```
+
+    <Accordion title="Full flag list">
+      | Flag | Default | Description |
+      |---|---|---|
+      | `--source-frames-dir` | — | Directory of extracted frame images, sorted naturally by filename. Use this for video-sourced frames (preferred). |
+      | `--source` | — | Legacy sheet or atlas image. Use instead of `--source-frames-dir` for old-style sources. |
+      | `--frames` | — | Expected frame count. Required with `--source`; optional guard with `--source-frames-dir`. |
+      | `--output` | required | Output path for the horizontal sprite sheet PNG. |
+      | `--preview` | required | Output path for the checker-board preview PNG. |
+      | `--frames-dir` | required | Directory to write individual `256 × 256` frame cells into. |
+      | `--report` | required | Output path for the JSON validation report. |
+      | `--background-mode` | `chroma` | `chroma` removes green-screen pixels; `alpha` treats the source as already transparent. |
+      | `--layout-mode` | `preserve-canvas` | `preserve-canvas` scales the full source frame into the cell (normal video workflow); `fit-foreground` recentres and grounds the visible sprite (legacy). |
+      | `--anchor-mode` | `bbox` | `bbox` anchors on the bounding-box centre; `lower-body` uses a mass-weighted lower-body horizontal centre. Only relevant for `fit-foreground`. |
+      | `--key` | `#00ff00` | Chroma-key hex colour. |
+      | `--tolerance` | `70` | Colour distance tolerance for chroma removal. |
+      | `--split-mode` | `components` | How to split a legacy `--source` image: `components`, `equal`, or `grid`. |
+      | `--grid-cols` | `1` | Columns for `grid` split mode. |
+      | `--grid-rows` | `1` | Rows for `grid` split mode. |
+      | `--grid-inset` | `0` | Pixel inset applied to each grid cell boundary. |
+      | `--take-first` | — | Take only the first N cells from a grid source. |
+      | `--component-sort` | `x` | Sort order for detected foreground components: `x` (left to right) or `row-major`. |
+      | `--component-min-area` | `256` | Minimum pixel area for a component to be kept as a frame. |
+      | `--frame-prefix` | `run` | Filename prefix for written frame cells (e.g. `run_01.png`). |
+    </Accordion>
+  </Card>
+
+  <Card title="extract_frames_ffmpeg.py" icon="film">
+    Extracts ordered PNG frames from a video file using FFmpeg and ffprobe. Writes frames into an output directory and saves an `extraction_report.json` with source metadata and the exact FFmpeg command used.
+
+    ```bash
+    python tools/extract_frames_ffmpeg.py \
+      --input "Videos/warrior_idle.mp4" \
+      --output-dir work/extracted/warrior/idle \
+      --fps 16
+    ```
+
+    <Accordion title="Full flag list">
+      | Flag | Default | Description |
+      |---|---|---|
+      | `--input` | required | Input video file. |
+      | `--output-dir` | required | Directory for extracted PNG frames. |
+      | `--fps` | — | Constant output framerate (e.g. `16`). Omit to pass through source frames unchanged. |
+      | `--crop` | — | FFmpeg crop expression, e.g. `iw:840:0:0` to crop height to 840 px from the top. |
+      | `--start-time` | — | Start offset, e.g. `1` or `00:00:01`. |
+      | `--pattern` | `frame_%04d.png` | Output filename pattern. Default produces `frame_0001.png`, `frame_0002.png`, etc. |
+      | `--start-number` | `1` | First frame number in the output sequence. |
+      | `--overwrite` | `false` | Allow FFmpeg to overwrite existing output files. |
+    </Accordion>
+  </Card>
+
+  <Card title="matte_light_background.py" icon="eraser">
+    Removes light or off-white backgrounds from a sequence of frames by sampling corner pixels to estimate the background colour, then cutting pixels that fall within a luminance and distance threshold. Outputs transparent PNGs and a `matte_report.json`.
+
+    ```bash
+    python tools/matte_light_background.py \
+      --source-frames-dir work/extracted/warrior/idle \
+      --output-dir work/matted/warrior/idle
+    ```
+
+    <Accordion title="Full flag list">
+      | Flag | Default | Description |
+      |---|---|---|
+      | `--source-frames-dir` | required | Directory of source frames. |
+      | `--output-dir` | required | Directory for matted output PNGs. |
+      | `--frame-prefix` | `frame` | Filename prefix for output frames. |
+      | `--luma-threshold` | `210` | Minimum luminance (0–255) for a pixel to be considered a light background candidate. |
+      | `--distance-threshold` | `42` | Maximum Manhattan colour distance from estimated background to remove a pixel fully. |
+      | `--softness` | `35` | Distance range above the threshold over which alpha fades from 0 to full. |
+      | `--corner-sample` | `48` | Pixel size of the corner region sampled to estimate the background colour. |
+    </Accordion>
+  </Card>
+</CardGroup>
+
+## Utility tools
+
+<CardGroup cols={1}>
+  <Card title="select_frames.py" icon="list-check">
+    Copies a hand-picked subset of frames from a source directory into a new output directory, renaming them to a clean sequential order. Accepts 1-based indices as a comma-separated list or ranges (e.g. `1,4,8,12-16`). Writes a `selection_report.json` recording the source-to-output mapping.
+
+    ```bash
+    python tools/select_frames.py \
+      --source-dir work/extracted/warrior/jump \
+      --output-dir work/extracted/warrior/jump_trimmed \
+      --indices 2,4,6-10,12
+    ```
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--source-dir` | required | Source frame directory. |
+    | `--output-dir` | required | Destination for selected frames. |
+    | `--indices` | required | 1-based frame indices: `1,3,5` or `1-5,8`. |
+    | `--frame-prefix` | `frame` | Filename prefix for output frames. |
+  </Card>
+
+  <Card title="make_contact_sheet.py" icon="table-cells-large">
+    Lays out all frames from a directory into a numbered grid image. Useful for quickly reviewing a large frame set — each thumbnail is labelled with its 1-based index. Output is a single RGBA PNG.
+
+    ```bash
+    python tools/make_contact_sheet.py \
+      --source-dir work/extracted/warrior/idle \
+      --output work/previews/warrior_idle_contact.png \
+      --cols 10 \
+      --cell-size 112 \
+      --image-size 96
+    ```
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--source-dir` | required | Directory of frames to lay out. |
+    | `--output` | required | Output PNG path. |
+    | `--cols` | `10` | Number of columns in the grid. |
+    | `--cell-size` | `112` | Pixel size of each grid cell (width and height). |
+    | `--image-size` | `96` | Pixel size to thumbnail each frame to before placing it in the cell. |
+  </Card>
+
+  <Card title="resize_sprite_sheet.py" icon="arrows-left-right">
+    Resizes a horizontal sprite sheet to a smaller per-frame cell size. Validates that the source sheet height matches the declared source frame size and that the width is divisible by it, then scales the whole strip proportionally. Writes the resized sheet and a `.resize_report.json` alongside it.
+
+    ```bash
+    python tools/resize_sprite_sheet.py \
+      --source "Final Sprite Sheets/Conquest/Warrior/idle/sheets/idle.png" \
+      --output "Final Sprite Sheets/Conquest/Warrior/idle/sheets/idle_128.png" \
+      --target-frame-size 128
+    ```
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--source` | required | Source sprite sheet PNG. |
+    | `--output` | required | Output path for the resized sheet. |
+    | `--source-frame-size` | `256` | Expected frame size (width and height) in the source sheet. |
+    | `--target-frame-size` | required | Target frame size for the output sheet. |
+    | `--resample` | `lanczos` | Resampling filter: `lanczos` (smooth) or `nearest` (pixel-art). |
+  </Card>
+
+  <Card title="build_sprite_gallery_manifest.py" icon="list">
+    Scans `Final Sprite Sheets/` (or any specified folders) and writes `sprite_gallery_manifest.js` — a JavaScript file that assigns `window.SPRITE_SHEETS` and `window.SPRITE_LATEST_LIMIT` for the static browser viewer. Each entry records the sheet's relative path, game/character/animation labels parsed from the folder structure, pixel dimensions, file size, and modification time. Entries are sorted newest first.
+
+    ```bash
+    python tools/build_sprite_gallery_manifest.py
+    ```
+
+    | Flag | Default | Description |
+    |---|---|---|
+    | `--output` | `sprite_gallery_manifest.js` | Output manifest file path. |
+    | `--folder` | `Final Sprite Sheets` | Folder to scan. Pass multiple times to include additional folders. |
+    | `--limit` | `0` (all) | Hard cap on the number of manifest entries. `0` writes all sheets. |
+    | `--latest-limit` | `10` | Number of entries exposed to the viewer's "latest" picker. |
+  </Card>
+</CardGroup>
+
+## Browser viewer
+
+`sprite_viewer.html` is a static HTML file — open it directly in a browser with no server required. It reads `sprite_gallery_manifest.js` and `sprite_gallery_pins.json` to display final sheets, lets you step through frames, and supports pinning sheets for quick access. Run `build_sprite_gallery_manifest.py` first to populate the manifest with your current `Final Sprite Sheets/` contents.

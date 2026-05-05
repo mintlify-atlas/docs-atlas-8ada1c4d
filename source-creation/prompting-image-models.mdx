@@ -1,0 +1,133 @@
+---
+title: "Create animation-safe first poses with image models"
+description: "How to use image models to create first poses, transition frames, and bridge frames that feed cleanly into the sprite pipeline video step."
+---
+
+Image models produce the individual frames that anchor the sprite pipeline: the first pose that the video model animates from, transition poses that ease into action, and bridge frames that connect animation clips. Getting these right before video generation saves time and avoids expensive reruns. This page covers the exact requirements for each frame type, the prompt templates you should use, and how to verify output before passing it forward.
+
+## The first pose contract
+
+The first pose is the starting frame of your animation source footage. It must be created on an exact chroma green background so the sprite pipeline can separate the character from the background in every downstream frame.
+
+Background requirements:
+
+- Hex: `#00FF00`
+- RGB: `0, 255, 0`
+- Perfectly flat — no shadows, no floor, no gradients, no lighting falloff, no background objects, no props
+
+<Warning>
+Do not use `#00FF00` anywhere on the character, including clothing, gems, magic effects, outlines, antialiasing edges, or glow. Any green on the character will be keyed out along with the background.
+</Warning>
+
+## Framing rules
+
+Frame the character for animation, not as a portrait. The character must be visible in full, with room to move.
+
+Required framing:
+
+- Full body visible from head to feet
+- Full weapon, cape, hair, and loose cloth visible
+- No cropping of any part of the character
+- Character centered in frame
+- Generous empty margin on all sides
+- No part of the character enters the outer 20–30% border area
+- For idle and game animation, character height is roughly 40–50% of canvas height unless a larger scale is intentional
+
+<Tip>
+Animation-safe margins matter because video models animate wider than the first pose suggests. If a weapon, cape, hand, foot, hair, or effect starts near an edge, it may leave the frame during motion.
+</Tip>
+
+## Workflow
+
+<Steps>
+  <Step title="Create the first pose">
+    Generate a full-body character image on an exact `#00FF00` background using the first pose prompt template. This image becomes the first frame passed to the video model.
+
+    Use the prompt requirements below and the template in full. Do not skip the margin or background constraints.
+
+    **Prompt requirements:**
+
+    - One character only
+    - Full-body 2D game character
+    - Exact starting pose
+    - Camera/view angle
+    - Character centered in frame
+    - Animation-safe margins
+    - Full weapon/effects visible
+    - Clean readable silhouette
+    - Stable design with clear separated limbs
+    - Flat `#00FF00` background only
+    - No text, watermark, border, shadow, floor, props, or extra effects
+
+    ```text First pose prompt template
+    Create one full-body 2D game character image for sprite animation source footage.
+
+    Character: [describe character, outfit, weapon, proportions, style].
+    Pose: [exact starting pose].
+    Camera/view: [side view, 3/4 side view, front view, etc.].
+
+    Requirements:
+    - one character only
+    - full body visible from head to feet
+    - full weapon, hair, cape, loose cloth, and accessories visible
+    - character centered in frame
+    - generous animation-safe empty margin on all sides
+    - no part of the character enters the outer 20-30% border area
+    - character occupies roughly 40-50% of canvas height
+    - clean readable silhouette with separated limbs
+    - stable design and proportions
+    - flat exact chroma green background only: #00FF00, RGB 0,255,0
+    - do not use #00FF00 anywhere on the character
+
+    Do not include text, watermark, border, floor, shadow, props, lighting falloff, gradients, background objects, extra characters, or extra effects.
+    ```
+  </Step>
+
+  <Step title="Create a transition frame">
+    For non-idle animations, create a transition pose before running the video model. Give the image model the base character reference or idle frame and ask for the first frame of the new animation as a small transition away from idle.
+
+    Do not ask for the most extreme action pose first. A small transition toward the action — not the action itself — helps attack, run, jump, and magic animations flow naturally out of idle. It also avoids spending video-model seconds animating out of an idle stance.
+
+    ```text Transition frame prompt template
+    Use the uploaded character reference as the exact design reference.
+
+    Create the first transition frame for a [animation name] animation. Keep the character centered, keep the same camera angle, keep the same scale, keep the same flat #00FF00 background, and preserve the same generous margins.
+
+    The pose should be a small transition away from idle toward [describe action], not the most extreme action pose.
+
+    Preserve exact character design, outfit, proportions, weapon, silhouette, and 2D art style. Full body and full weapon must remain visible. No cropping. No text, watermark, border, shadow, floor, props, gradients, or extra effects.
+    ```
+  </Step>
+
+  <Step title="Create bridge frames if needed">
+    If the final pose from a video generation is good but does not connect back to idle or into the next animation cleanly, use the image model to create one or a few bridge frames.
+
+    Creating bridge frames with an image model is usually cheaper than rerunning the video model to get a better ending pose.
+  </Step>
+</Steps>
+
+## Verification
+
+After generation, verify that the background is exact `#00FF00`. If the model creates a soft green gradient or near-green pixels at the edges, flatten the border-connected background to exact `#00FF00` before passing the image to the video step.
+
+<AccordionGroup>
+  <Accordion title="Cropped limbs or weapons">
+    Reject any pose where a limb, weapon, hair, cape, or accessory is cut off by the frame edge. Rerun with explicit instructions to keep all parts of the character and weapon fully visible with generous margins.
+  </Accordion>
+
+  <Accordion title="Portrait framing">
+    Reject any pose where the character fills most of the canvas or lacks empty margin. The character should occupy roughly 40–50% of canvas height. Rerun with explicit margin and scale instructions.
+  </Accordion>
+
+  <Accordion title="Shadows or non-flat background">
+    Reject any pose with a drop shadow, ground shadow, gradient background, or background objects. The background must be a single flat `#00FF00` with no variation. Rerun with explicit background and shadow constraints.
+  </Accordion>
+
+  <Accordion title="Green on the character">
+    Reject any pose where the character's clothing, weapon, effects, outlines, or antialiasing pixels contain any shade of green close to `#00FF00`. Recheck the character design and regenerate.
+  </Accordion>
+
+  <Accordion title="Extra props, extra characters, or pixels near the edge">
+    Reject any pose with additional objects, secondary characters, or important character pixels placed near the outer 20–30% border area. Rerun with the framing and content constraints explicitly stated.
+  </Accordion>
+</AccordionGroup>

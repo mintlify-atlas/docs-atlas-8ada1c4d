@@ -1,0 +1,121 @@
+---
+title: "Remove light and chroma-key backgrounds from frames"
+description: "Remove light off-white or chroma-key backgrounds from extracted frames using the light matte tool or animation_pipeline.py's built-in background modes."
+---
+
+After frame extraction, most frames will have either a light/off-white background (typical for Kling clips), a flat chroma-key color such as `#00ff00`, or existing transparency. This step converts opaque backgrounds to transparent PNGs so the sprite-sheet pipeline can work with clean foreground pixels. There are three approaches: light background matting, chroma-key removal, and alpha pass-through for frames that are already transparent.
+
+<Tabs>
+  <Tab title="Light matte">
+
+## Light background matting
+
+Use `tools/matte_light_background.py` when extracted frames are RGB PNGs on a light or off-white background, as commonly produced by Kling.
+
+The tool estimates the background color from the corners of each frame, then removes pixels that are close to that estimated background color. It applies a soft transition at the boundary controlled by `--softness`.
+
+```bash
+python tools/matte_light_background.py \
+  --source-frames-dir work/extracted/hero/run \
+  --output-dir work/matted/hero/run
+```
+
+The tool writes transparent PNGs to `--output-dir`, renaming them with the `--frame-prefix` prefix and a four-digit index (`frame_0001.png`, `frame_0002.png`, …). It also writes a `matte_report.json` alongside the output frames.
+
+<Warning>
+The light matte is a local, provisional tool — not a full segmentation model. It works well for clean Kling backgrounds but will produce rough edges on complex backgrounds, characters with light-colored clothing, or scenes where the background blends with the foreground. Plan to replace or refine it when a dedicated matting package is chosen.
+</Warning>
+
+### CLI flags
+
+<ParamField path="--source-frames-dir" type="string" required>
+  Directory containing the extracted PNG frames to process.
+</ParamField>
+
+<ParamField path="--output-dir" type="string" required>
+  Directory to write matted transparent PNGs and `matte_report.json`. Created automatically if it does not exist.
+</ParamField>
+
+<ParamField path="--frame-prefix" type="string" default="frame">
+  Prefix for output filenames. Output frames are named `<prefix>_0001.png`, `<prefix>_0002.png`, and so on.
+</ParamField>
+
+<ParamField path="--luma-threshold" type="number" default="210">
+  Luminance value above which a pixel is considered a light background candidate. Pixels with luminance at or above this value and close to the estimated background color are removed.
+</ParamField>
+
+<ParamField path="--distance-threshold" type="number" default="42">
+  Maximum absolute per-channel color distance from the estimated background for a pixel to be fully removed (alpha set to 0).
+</ParamField>
+
+<ParamField path="--softness" type="number" default="35">
+  Width of the soft transition zone beyond `--distance-threshold`. Pixels within `distance_threshold + softness` receive a partial alpha proportional to how far they are from the hard-remove boundary.
+</ParamField>
+
+<ParamField path="--corner-sample" type="number" default="48">
+  Pixel width of the corner region sampled to estimate the background color. The tool samples a band of this size from all four corners of each frame and takes the median color.
+</ParamField>
+
+  </Tab>
+  <Tab title="Chroma-key">
+
+## Chroma-key removal
+
+Use chroma-key removal when frames were rendered or extracted on a flat solid-color background such as `#00ff00`. This mode is built into `tools/animation_pipeline.py` and runs during the sprite-sheet build step — no separate preprocessing tool is needed.
+
+Pass `--background-mode chroma` and `--key` with the hex color of the background:
+
+```bash
+python tools/animation_pipeline.py \
+  --source-frames-dir work/extracted/hero/jump \
+  --frames 16 \
+  --background-mode chroma \
+  --layout-mode preserve-canvas \
+  --key "#00ff00" \
+  --output work/sheets/hero/jump/hero_jump_16f_256.png \
+  --preview work/previews/hero_jump_16f_preview.png \
+  --frames-dir work/frames/hero/jump_16f_256 \
+  --report work/reports/hero_jump_16f_report.json \
+  --frame-prefix hero_jump
+```
+
+### Despill behavior
+
+When `--key` is a green color (green channel above 200, red and blue below 80), the pipeline also applies a soft despill pass. Despill removes the green fringing that chroma compositing leaves on semi-transparent edges — for example, antialiased hair or cloth at the character boundary. The despill pass is tuned to preserve turquoise pixels such as cyan staff tips, which would otherwise be partially eaten by an aggressive green removal.
+
+  </Tab>
+  <Tab title="Already transparent">
+
+## Alpha pass-through
+
+If the frame extraction step already produced transparent PNGs — either because the source video had an alpha channel or because you ran `matte_light_background.py` first — skip any further background removal and pass `--background-mode alpha` directly to `animation_pipeline.py`.
+
+```bash
+python tools/animation_pipeline.py \
+  --source-frames-dir work/matted/hero/run \
+  --frames 12 \
+  --background-mode alpha \
+  --layout-mode preserve-canvas \
+  --output work/sheets/hero/run/hero_run_12f_256.png \
+  --preview work/previews/hero_run_12f_preview.png \
+  --frames-dir work/frames/hero/run_12f_256 \
+  --report work/reports/hero_run_12f_report.json \
+  --frame-prefix hero_run
+```
+
+<Note>
+In `alpha` mode, the pipeline calls `img.convert("RGBA")` on each frame and passes it through without any chroma removal. Existing transparency is preserved exactly as extracted.
+</Note>
+
+  </Tab>
+</Tabs>
+
+## Choosing a mode
+
+| Situation | Mode |
+|-----------|------|
+| Kling clip with light/off-white background | Run `matte_light_background.py`, then use `--background-mode alpha` |
+| Frames on a flat green or other solid-color background | `--background-mode chroma` with matching `--key` |
+| Frames already have correct transparency | `--background-mode alpha` directly |
+
+If the source video has a complex background and neither matting nor chroma removal can isolate the character cleanly, remove the background with an external segmentation tool before passing frames to the pipeline. `animation_pipeline.py` is a sprite layout and validation stage, not a general video segmentation tool.

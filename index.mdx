@@ -1,133 +1,60 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "Sprite Pipeline: video-to-sprite-sheet for 2D games"
+description: "Turn animation videos into clean 256×256 horizontal sprite strips. Covers frame extraction, background removal, sheet building, and validation."
 ---
 
-## Setting up
+Sprite Pipeline is a reusable workflow and set of Python CLI tools that converts source animation footage — from Kling or any video model — into clean, game-ready horizontal `256 × 256` sprite strips. It handles frame extraction, background matting, chroma-key removal, sheet layout, validation reporting, and final promotion to a structured output folder your game engine can read directly.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Set up dependencies and build your first sprite sheet in minutes.
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Frame extraction" icon="film" href="/pipeline/frame-extraction">
+    Extract ordered PNG frames from animation videos using FFmpeg.
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Building sprite sheets" icon="table-cells" href="/pipeline/building-sprite-sheets">
+    Build horizontal 256×256 strips from extracted frames with the animation pipeline tool.
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="Game integration" icon="gamepad" href="/reference/game-integration">
+    Use promoted sprite sheets in your game engine with the correct draw formula.
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## How it works
 
-Everything you need to create world-class documentation.
+The pipeline follows a strict linear workflow from raw video to a game-ready asset:
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Create source footage">
+    Use an image model to generate an animation-safe first pose, then animate it with a video model (Kling or similar). Follow the [image prompting guide](/source-creation/prompting-image-models) and [video prompting guide](/source-creation/prompting-video-models) for best results.
+  </Step>
+  <Step title="Extract frames">
+    Run `tools/extract_frames_ffmpeg.py` to pull ordered PNG frames from the video into `work/extracted/<character>/<action>/`. Optionally crop out watermarks during extraction.
+  </Step>
+  <Step title="Remove backgrounds">
+    If frames have a light or off-white background, run `tools/matte_light_background.py`. For chroma-key footage, the animation pipeline handles removal automatically.
+  </Step>
+  <Step title="Build and validate the sprite sheet">
+    Run `tools/animation_pipeline.py` to produce a horizontal `256 × 256` PNG strip, individual frame cells, a visual preview, and a JSON validation report.
+  </Step>
+  <Step title="Promote to Final Sprite Sheets">
+    After reviewing the report and preview, move approved outputs into `Final Sprite Sheets/<GameName>/<CharacterName>/<animation>/`, refresh the gallery manifest, and open `sprite_viewer.html` to confirm.
+  </Step>
+</Steps>
 
-## Make your content agent ready
+## Key features
 
-Make your docs work for humans and AI agents alike.
-
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
+<CardGroup cols={2}>
+  <Card title="Preserve-canvas layout" icon="expand">
+    Scales the full extracted video frame into a 256×256 cell so idle, attack, and effect-heavy animations keep the same apparent zoom in-game.
   </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
+  <Card title="Chroma and alpha modes" icon="wand-magic-sparkles">
+    Removes green-screen or magenta guide pixels, despills green edge fringing, and cleans noise — all before sheet layout.
   </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
+  <Card title="Validation reports" icon="circle-check">
+    Every sheet build writes a JSON report with silhouette diff analysis, motion-pop detection, scale drift warnings, and a pass/fail status.
   </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
+  <Card title="Static sprite viewer" icon="eye">
+    Open `sprite_viewer.html` directly in a browser to browse and inspect final sprite sheets without any server setup.
   </Card>
-</Columns>
-
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+</CardGroup>

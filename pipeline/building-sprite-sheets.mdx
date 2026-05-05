@@ -1,0 +1,198 @@
+---
+title: "Build 256×256 horizontal sprite sheets from frames"
+description: "Run animation_pipeline.py to normalize extracted frames into a game-ready 256×256 horizontal strip with individual cell frames and a validation report."
+---
+
+`tools/animation_pipeline.py` is the canonical cleanup and layout stage. It reads ordered frame images from a directory, optionally removes a flat chroma-key background, removes tiny noise components, scales the frames into 256×256 cells, assembles a horizontal sprite strip, and writes a preview image and validation report. The output is a true horizontal PNG where each cell is exactly 256 pixels wide and 256 pixels tall.
+
+<Note>
+`--layout-mode preserve-canvas` is the recommended default for all video-sourced animation. It scales the full extracted video frame into the 256×256 output cell, which keeps the character's size and empty space consistent across idle, attack, and effect-heavy animations. Use `--layout-mode fit-foreground` only for deliberate legacy recovery.
+</Note>
+
+## Layout modes
+
+<Tabs>
+  <Tab title="preserve-canvas (default)">
+
+### Preserve-canvas layout
+
+Preserve-canvas is the normal video workflow. The pipeline scales the full extracted video frame — including all empty space around the character — proportionally into the 256×256 cell. This means idle, attack, and effect-heavy animations all share the same effective camera scale, because none of them zoom into the visible foreground.
+
+```bash
+python tools/animation_pipeline.py \
+  --source-frames-dir work/matted/hero/run \
+  --frames 12 \
+  --background-mode alpha \
+  --layout-mode preserve-canvas \
+  --output work/sheets/hero/run/hero_run_12f_256.png \
+  --preview work/previews/hero_run_12f_preview.png \
+  --frames-dir work/frames/hero/run_12f_256 \
+  --report work/reports/hero_run_12f_report.json \
+  --frame-prefix hero_run
+```
+
+The preview renders each cell on a dark checker background with a white cell-border overlay. There are no alignment guides in preserve-canvas mode.
+
+In preserve-canvas mode, empty frames and final-cell edge contacts are treated as warnings rather than hard errors, because some frames in an animation may legitimately be sparse.
+
+  </Tab>
+  <Tab title="fit-foreground (legacy)">
+
+### Fit-foreground layout
+
+<Warning>
+Use `--layout-mode fit-foreground` only for legacy recovery or a deliberate foreground-normalized export. This mode recenters and grounds each frame to fixed anchor points (`TARGET_CENTER_X=128`, `TARGET_GROUND_Y=220`), which changes the effective zoom per frame and breaks consistent camera scale across different animations.
+</Warning>
+
+In fit-foreground mode, the pipeline finds the foreground bounding box of each frame, computes a uniform scale that fits the tallest and widest pose within the cell margins, and places the character's ground point at y=220 and its horizontal center at x=128. This was the original sheet-generation workflow for prompt-driven sources.
+
+The preview includes alignment guides: a horizontal green line at y=220 (ground line) and a vertical blue line at x=128 (center line).
+
+In fit-foreground mode, empty frames and edge-touching frames are hard errors. The validation report will have `"status": "fail"` for any frame that is completely empty after cleanup.
+
+  </Tab>
+</Tabs>
+
+## Background mode commands
+
+<CodeGroup>
+
+```bash Alpha mode (transparent frames)
+python tools/animation_pipeline.py \
+  --source-frames-dir work/matted/hero/run \
+  --frames 12 \
+  --background-mode alpha \
+  --layout-mode preserve-canvas \
+  --output work/sheets/hero/run/hero_run_12f_256.png \
+  --preview work/previews/hero_run_12f_preview.png \
+  --frames-dir work/frames/hero/run_12f_256 \
+  --report work/reports/hero_run_12f_report.json \
+  --frame-prefix hero_run
+```
+
+```bash Chroma mode (green-screen frames)
+python tools/animation_pipeline.py \
+  --source-frames-dir work/extracted/hero/jump \
+  --frames 16 \
+  --background-mode chroma \
+  --layout-mode preserve-canvas \
+  --key "#00ff00" \
+  --output work/sheets/hero/jump/hero_jump_16f_256.png \
+  --preview work/previews/hero_jump_16f_preview.png \
+  --frames-dir work/frames/hero/jump_16f_256 \
+  --report work/reports/hero_jump_16f_report.json \
+  --frame-prefix hero_jump
+```
+
+</CodeGroup>
+
+## Output files
+
+After a successful run, four outputs are written:
+
+- **Sprite strip PNG** (`--output`): horizontal RGBA strip, exactly `frames × 256` pixels wide and 256 pixels tall. This is the file that goes into the game.
+- **Preview PNG** (`--preview`): same dimensions as the strip, rendered on a dark checker background with white cell borders and (in fit-foreground mode) alignment guide lines. Use this to check playback order, clipping, and timing feel before promotion.
+- **Individual frames** (`--frames-dir`): one cleaned 256×256 RGBA PNG per frame, named `<frame-prefix>_01.png`, `<frame-prefix>_02.png`, and so on.
+- **Validation report** (`--report`): JSON file with pass/fail status, errors, warnings, silhouette diffs, per-frame bounding boxes, and scale factor. See [Validate and promote](/pipeline/validation-and-promotion) for details.
+
+## Legacy input modes
+
+The `--source` path is kept for recovering archived assets. Pass a sheet or atlas image with `--source` and choose a split mode with `--split-mode`:
+
+- `components` — detects separated foreground poses on a flat background, sorted by x-position or row-major order
+- `grid` — slices a fixed atlas layout by row and column count
+- `equal` — last-resort equal-width slicing for guaranteed-uniform horizontal strips
+
+Do not use the legacy `--source` path for the standard video workflow. Use `--source-frames-dir` instead.
+
+## CLI flags
+
+### Source
+
+<ParamField path="--source-frames-dir" type="string">
+  Directory of extracted frame images, sorted naturally by filename. Preferred input for the standard video workflow. Provide exactly one of `--source-frames-dir` or `--source`.
+</ParamField>
+
+<ParamField path="--source" type="string">
+  Legacy sheet or atlas source image. Use with `--split-mode` for recovering archived assets. Provide exactly one of `--source-frames-dir` or `--source`.
+</ParamField>
+
+<ParamField path="--frames" type="number">
+  Expected frame count. Required when using `--source`. When using `--source-frames-dir`, acts as an optional safety check — the run will fail if the directory contains a different number of image files.
+</ParamField>
+
+### Output
+
+<ParamField path="--output" type="string" required>
+  Path for the final horizontal sprite strip PNG.
+</ParamField>
+
+<ParamField path="--preview" type="string" required>
+  Path for the checker-background preview PNG.
+</ParamField>
+
+<ParamField path="--frames-dir" type="string" required>
+  Directory for individual cleaned 256×256 frame PNGs.
+</ParamField>
+
+<ParamField path="--report" type="string" required>
+  Path for the JSON validation report.
+</ParamField>
+
+### Background and layout
+
+<ParamField path="--background-mode" type="string" default="chroma">
+  How to handle the source frame background. `chroma` removes a flat key color and applies despill. `alpha` passes existing transparency through unchanged.
+</ParamField>
+
+<ParamField path="--layout-mode" type="string" default="preserve-canvas">
+  Cell layout algorithm. `preserve-canvas` scales the full source frame canvas into the 256×256 cell. `fit-foreground` recenters and grounds the visible sprite to `TARGET_CENTER_X=128` and `TARGET_GROUND_Y=220`.
+</ParamField>
+
+<ParamField path="--anchor-mode" type="string" default="bbox">
+  Anchor point used in fit-foreground layout. `bbox` uses the horizontal center of the foreground bounding box. `lower-body` uses a weighted horizontal median of the lower half of the foreground.
+</ParamField>
+
+<ParamField path="--key" type="string" default="#00ff00">
+  Hex color of the chroma-key background to remove. Only used when `--background-mode chroma`.
+</ParamField>
+
+<ParamField path="--tolerance" type="number" default="70">
+  Color distance tolerance for chroma-key removal. Pixels within this absolute per-channel distance of `--key` are removed. Only used when `--background-mode chroma`.
+</ParamField>
+
+### Naming
+
+<ParamField path="--frame-prefix" type="string" default="run">
+  Filename prefix for individual output frames in `--frames-dir`. Frames are named `<prefix>_01.png`, `<prefix>_02.png`, and so on.
+</ParamField>
+
+### Legacy split modes (--source path only)
+
+<ParamField path="--split-mode" type="string">
+  How to split a legacy `--source` sheet. `components` detects separated foreground poses. `grid` slices a fixed atlas by row and column. `equal` does equal-width slicing.
+</ParamField>
+
+<ParamField path="--grid-cols" type="number" default="1">
+  Number of columns in `--split-mode grid`.
+</ParamField>
+
+<ParamField path="--grid-rows" type="number" default="1">
+  Number of rows in `--split-mode grid`.
+</ParamField>
+
+<ParamField path="--grid-inset" type="number" default="0">
+  Pixel inset to apply to each cell boundary in `--split-mode grid`, to trim guide lines.
+</ParamField>
+
+<ParamField path="--take-first" type="number">
+  Maximum number of cells to take from a grid source. Must equal `--frames` when set.
+</ParamField>
+
+<ParamField path="--component-sort" type="string" default="x">
+  Sort order for detected components in `--split-mode components`. `x` sorts left-to-right by component center x. `row-major` groups components into rows first, then sorts left-to-right within each row.
+</ParamField>
+
+<ParamField path="--component-min-area" type="number" default="256">
+  Minimum pixel area for a connected foreground region to be treated as a component in `--split-mode components`. Regions below this area are ignored as noise.
+</ParamField>

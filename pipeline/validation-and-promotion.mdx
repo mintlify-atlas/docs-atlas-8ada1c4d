@@ -1,0 +1,155 @@
+---
+title: "Validate and promote sprite sheets to final output"
+description: "Understand the validation report fields and hard-fail conditions, then follow the promotion workflow to move approved sheets into Final Sprite Sheets."
+---
+
+Every run of `animation_pipeline.py` produces a JSON validation report alongside the sprite strip. The report tells you whether the sheet is safe to promote, summarizes per-frame silhouette differences for motion review, and flags any frames that are empty, clipped, crowded, or potentially duplicated. Read the report and preview image before copying anything to `Final Sprite Sheets/`.
+
+<Warning>
+Never promote raw extracted frames directly into a game. Promote only cleaned `animation_pipeline.py` outputs after the full validation checklist has been reviewed.
+</Warning>
+
+## Validation report structure
+
+The report is a JSON object written to the path you pass as `--report`:
+
+```json
+{
+  "status": "pass",
+  "errors": [],
+  "warnings": ["Frame 3 may be too similar to frame 4: diff=0.08"],
+  "scale": 0.266667,
+  "adjacent_silhouette_diffs": [0.21, 0.18, 0.08, 0.24, 0.31, 0.20, 0.19, 0.22, 0.17, 0.25, 0.14, 0.22],
+  "alpha_zero_ratio_avg": 0.741,
+  "frames": [
+    {
+      "index": 1,
+      "source_bbox": [12, 8, 948, 952],
+      "final_bbox": [3, 2, 253, 254],
+      "source_canvas": [960, 960],
+      "scaled_canvas": [256, 256],
+      "paste": [0, 0],
+      "anchor_x": null,
+      "anchor_y": null,
+      "source_edge_alpha": { "left": 0, "right": 0, "top": 0, "bottom": 0 }
+    }
+  ]
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `status` | `"pass"` or `"fail"`. Fail means at least one hard error was found. |
+| `errors` | List of hard-fail condition messages. Must be empty before promoting. |
+| `warnings` | List of review-required messages. Not automatic failures, but must be inspected. |
+| `scale` | Uniform scale factor applied to each frame during layout. |
+| `adjacent_silhouette_diffs` | Per-frame silhouette difference between frame N and frame N+1 (wrapping). Values near 0 indicate duplicate-looking frames; high values indicate motion pops. |
+| `alpha_zero_ratio_avg` | Average fraction of transparent pixels across all frames. Lower values mean denser frames. |
+| `frames` | Array of per-frame records with bounding boxes, canvas dimensions, paste position, anchor points, and source-edge alpha counts. |
+
+## Hard fails and warnings
+
+<AccordionGroup>
+  <Accordion title="Hard fail conditions">
+
+Hard fails set `"status": "fail"` in the report. Do not promote a sheet with any hard errors.
+
+**Wrong expected frame count**
+You passed `--frames N` but the source directory contained a different number of image files, or (for `--source` inputs) the sheet did not produce the expected number of cells.
+
+**Wrong final sheet size**
+The output PNG is not exactly `frames × 256` pixels wide and exactly 256 pixels tall. This should not happen in normal operation but is caught as a defense against partial writes or dimension miscalculation.
+
+**Empty frame in fit-foreground layout**
+A frame was completely transparent after cleanup and noise removal when using `--layout-mode fit-foreground`. This is a hard error in fit-foreground mode because every frame is expected to contain a grounded, centered foreground sprite.
+
+**Clipped final frame in fit-foreground layout**
+A frame's bounding box touches the edge of the 256×256 cell in fit-foreground mode. This means part of the sprite was clipped when it was repositioned and scaled to fit. Check whether the character or a spell effect extends beyond the source canvas.
+
+**Source frames have no usable foreground**
+After chroma or alpha cleanup, no frame contained enough foreground pixels to produce a bounding box. The animation cannot be laid out.
+
+  </Accordion>
+  <Accordion title="Warning conditions">
+
+Warnings appear in `"warnings"` but leave `"status": "pass"`. They are not automatic failures. They must stay visible — do not silently ship an animation with unreviewed warnings.
+
+**Empty frame in preserve-canvas layout**
+A frame is completely transparent. This might be intentional (a blank transition frame) or a sign that background removal ate the entire foreground. Check the source frame.
+
+**Final-cell edge contact in preserve-canvas layout**
+A frame's foreground bounding box touches the edge of the 256×256 cell after scaling. The character or one of its effects may be getting clipped. Review the preview PNG.
+
+**Adjacent silhouette diff too low (threshold: 0.12)**
+Two consecutive frames look nearly identical in silhouette. Possible causes: the source video has a very slow section, a hold frame was duplicated during extraction, or the fps filter duplicated frames to reach the target rate.
+
+**Adjacent silhouette diff too high (threshold: 0.58)**
+Two consecutive frames differ dramatically in silhouette. Possible causes: a sudden costume change, a disconnected effect that appears or disappears, or an improperly ordered frame sequence.
+
+**High height or width variance**
+The foreground bounding box height or width changes significantly across frames (height ratio above 1.35, width ratio above 1.55). Common causes: a long staff that only appears in some frames, a stride cycle with very different poses, or inconsistent character scale from the source video.
+
+**Source edge foreground**
+One or more pixels on the edge of the source frame had non-zero alpha before repacking. The character, weapon, or effects were crowded up to the edge of the source canvas. This often predicts clipping in the output.
+
+**Visually crowded cell**
+The average transparent pixel ratio is below 0.35 — the character fills most of the 256×256 cell with very little surrounding empty space. The animation will look tight. Consider whether the source canvas is large enough for the character's movements.
+
+  </Accordion>
+</AccordionGroup>
+
+## Promotion workflow
+
+After reviewing the report and preview, promote only the viable sheets and their exact individual cell frames.
+
+<Steps>
+  <Step title="Confirm the output sheet dimensions">
+    Open the output PNG and verify its width is exactly `frames × 256` pixels and its height is exactly 256 pixels. A 12-frame sheet must be 3072×256. A 16-frame sheet must be 4096×256.
+  </Step>
+  <Step title="Check the validation report">
+    Open the JSON report. `"status"` must be `"pass"`. The `"errors"` array must be empty. Review every entry in `"warnings"` and decide whether each one is acceptable for this animation.
+  </Step>
+  <Step title="Review the preview image">
+    Open the preview PNG. Confirm that the frames appear in correct playback order, no staff tips or cloth trails are clipped, and the timing feel is correct at a glance.
+  </Step>
+  <Step title="Review adjacent silhouette diffs">
+    Check `"adjacent_silhouette_diffs"` in the report. Flag any pairs below 0.12 (potential duplicates) or above 0.58 (potential motion pops) and verify them visually in the preview.
+  </Step>
+  <Step title="Copy sheets and frames to Final Sprite Sheets">
+    Use the following folder structure:
+
+    ```text
+    Final Sprite Sheets/<GameName>/<CharacterName>/<animation>/
+      sheets/
+      frames/<frame-count>f_256/
+    ```
+
+    For example:
+
+    ```text
+    Final Sprite Sheets/ExampleGame/ExampleCharacter/attack/
+      sheets/ExampleCharacter_attack_12f_256.png
+      sheets/ExampleCharacter_attack_24f_256.png
+      frames/12f_256/
+      frames/24f_256/
+    ```
+  </Step>
+  <Step title="Move the source video to Videos/Processed/">
+    Move the original video from `Videos/To Be Processed/` (or wherever it was staged) to `Videos/Processed/`. This marks it as done and keeps the working area clean.
+  </Step>
+  <Step title="Move non-promoted artifacts to Cleanup/">
+    Move all generated artifacts for this pass that were not promoted — rejected sheets, intermediate matte frames, work-directory files — to `Cleanup/`. The `Cleanup/` directory is gitignored.
+  </Step>
+  <Step title="Refresh the sprite gallery manifest">
+    Run the manifest builder so the static viewer picks up the new sheets:
+
+    ```bash
+    python tools/build_sprite_gallery_manifest.py
+    ```
+
+    The script scans `Final Sprite Sheets/` recursively, feeds the latest ten sheets to the thumbnail picker, and populates the Game/Character/Animation selectors. Individual `frames/` folders are skipped.
+  </Step>
+  <Step title="Open sprite_viewer.html to verify">
+    Open `sprite_viewer.html` in a browser. Confirm the newly promoted animation appears in the selector and plays back correctly.
+  </Step>
+</Steps>

@@ -1,0 +1,69 @@
+{
+  "projectType": "cli-tool",
+  "projectName": "Sprite Pipeline",
+  "projectDescription": "A reusable video-to-sprite-sheet pipeline that converts 2D animation footage into clean horizontal 256×256 sprite strips for games.",
+  "theme": "palm",
+  "primaryColor": "#5B4FCF",
+  "lightColor": null,
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Source Creation",
+            "pages": [
+              "source-creation/prompting-image-models",
+              "source-creation/prompting-video-models"
+            ]
+          },
+          {
+            "group": "Processing Pipeline",
+            "pages": [
+              "pipeline/frame-extraction",
+              "pipeline/background-removal",
+              "pipeline/building-sprite-sheets",
+              "pipeline/validation-and-promotion"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "reference/workspace-conventions",
+              "reference/game-integration",
+              "reference/tool-reference"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "FFmpeg-based frame extraction from animation videos with optional crop and FPS control",
+    "Automated light/off-white background matting for Kling-generated footage",
+    "Chroma-key and alpha background removal with green-edge despill",
+    "Horizontal 256×256 sprite strip generation with preserve-canvas and fit-foreground layout modes",
+    "Validation reports with silhouette diff analysis, motion-pop detection, and scale drift warnings",
+    "Static browser viewer for inspecting final sprite sheets",
+    "AI assistant skill for routing prompting, processing, and promotion tasks",
+    "Structured workspace conventions for organizing videos, scratch work, and final outputs"
+  ],
+  "publicApiSurface": [
+    "tools/animation_pipeline.py --source-frames-dir --frames --output --preview --frames-dir --report --background-mode --layout-mode --key",
+    "tools/extract_frames_ffmpeg.py --input --output-dir --fps --crop --start-time --pattern",
+    "tools/matte_light_background.py --source-frames-dir --output-dir --luma-threshold --distance-threshold --softness",
+    "tools/build_sprite_gallery_manifest.py",
+    "tools/make_contact_sheet.py",
+    "tools/resize_sprite_sheet.py",
+    "tools/select_frames.py",
+    "sprite_viewer.html"
+  ]
+}

@@ -1,0 +1,136 @@
+---
+title: "Extract ordered animation frames from video using FFmpeg"
+description: "Convert a Kling MP4 into ordered PNG frames using the FFmpeg wrapper. Produces frame_0001.png sequences and an extraction_report.json with source metadata."
+---
+
+Frame extraction is the first active processing step in the pipeline. After you have a source video — typically a Kling MP4 — you convert it into an ordered sequence of lossless PNG frames so that matting, cleanup, and sprite-sheet layout can process images one at a time. The preferred tool is `tools/extract_frames_ffmpeg.py`, a thin wrapper around FFmpeg that probes the source video, runs the extraction, and writes a JSON report alongside the frames.
+
+## Basic extraction
+
+Pass your source video and a destination directory. Adding `--fps 30` resamples the video to a constant 30 fps animation timeline using FFmpeg's `fps` filter.
+
+<CodeGroup>
+
+```bash Basic extract
+python tools/extract_frames_ffmpeg.py \
+  --input Videos/hero_run.mp4 \
+  --output-dir work/extracted/hero/run \
+  --fps 30
+```
+
+```bash With watermark crop
+python tools/extract_frames_ffmpeg.py \
+  --input Videos/hero_run.mp4 \
+  --output-dir work/extracted/hero/run_cropped \
+  --fps 30 \
+  --crop iw:840:0:0
+```
+
+</CodeGroup>
+
+<Tip>
+The `--fps` filter may duplicate or drop frames to hit the requested rate when source timestamps do not already match. If you need every decoded source frame exactly as stored — no duplicates, no dropped frames — omit `--fps` entirely. The wrapper will pass `‑fps_mode passthrough` to FFmpeg instead.
+</Tip>
+
+## Watermark cropping
+
+Kling clips are typically 960×960 with a watermark in the bottom-right corner. The `--crop` flag accepts FFmpeg's `w:h:x:y` crop expression. Using `iw:840:0:0` keeps the full width (`iw`) and removes the bottom 120 pixels by capping height at 840.
+
+Crop only to remove watermarks or UI overlays. Do not crop tightly around the character — doing so changes the effective zoom per animation, which breaks consistent character scale across idle, attack, and effect-heavy sheets.
+
+## Direct FFmpeg equivalent
+
+If you need to run FFmpeg directly without the wrapper:
+
+<CodeGroup>
+
+```bash Constant fps
+ffmpeg -i input_video.mp4 -vf "fps=30" -pix_fmt rgb24 frames/frame_%04d.png
+```
+
+```bash With crop
+ffmpeg -i input_video.mp4 -vf "crop=iw:840:0:0,fps=30" -pix_fmt rgb24 frames/frame_%04d.png
+```
+
+```bash Source frame passthrough
+ffmpeg -i input_video.mp4 -fps_mode passthrough -pix_fmt rgb24 frames/frame_%04d.png
+```
+
+</CodeGroup>
+
+## Why PNG
+
+PNG is a lossless format. Using it for extracted frames avoids JPEG compression artifacts that would corrupt transparent edges during matting and chroma-key removal. The `-q:v` quality flag applies to JPEG-style outputs and is not relevant here.
+
+## Output files
+
+The wrapper writes numbered frames and a report to `--output-dir`:
+
+- `frame_0001.png`, `frame_0002.png`, … — one PNG per extracted frame
+- `extraction_report.json` — source metadata, frame count, resolved command, and extraction mode
+
+<Note>
+`extraction_report.json` records whether the run used `constant-fps` or `source-frame-passthrough` mode, along with the exact FFmpeg command, source video dimensions, average frame rate, and final extracted frame count. Keep this file alongside the frames so later pipeline steps have a traceable provenance record.
+</Note>
+
+## Frame folder rules
+
+- Put only one animation in each `work/extracted/<character>/<action>/` folder.
+- Name frames so natural filename sorting matches playback order: `frame_0001.png`, `frame_0002.png`, `frame_0003.png`. Names like `1.png`, `10.png`, `2.png` sort incorrectly.
+- Pass `--frames` to `animation_pipeline.py` as an explicit safety check on expected frame count.
+- Keep the full video canvas intact after watermark removal so every animation shares the same camera scale.
+- No important pixels should touch the source frame edge.
+
+## OpenCV alternative
+
+OpenCV is a reasonable fallback when you need custom frame-selection logic in Python — for example, skipping frames based on per-frame analysis.
+
+```python
+import cv2 as cv
+
+cap = cv.VideoCapture("Videos/hero_run.mp4")
+index = 1
+while cap.isOpened():
+    ok, frame = cap.read()
+    if not ok:
+        break
+    cv.imwrite(f"work/extracted/hero/run/frame_{index:04d}.png", frame)
+    index += 1
+cap.release()
+```
+
+Do not use OpenCV as the first option. Its video capture depends on a proper FFmpeg or GStreamer install, so using FFmpeg directly is simpler and more predictable. Prefer OpenCV only when you need Python-side selection, inspection, or per-frame logic during extraction.
+
+## CLI flags
+
+<ParamField path="--input" type="string" required>
+  Input video file. Typically a Kling MP4 located in `Videos/`.
+</ParamField>
+
+<ParamField path="--output-dir" type="string" required>
+  Directory to write extracted PNG frames and `extraction_report.json`. Created automatically if it does not exist.
+</ParamField>
+
+<ParamField path="--fps" type="string">
+  Optional constant output frame rate, for example `30`. Uses FFmpeg's `fps` filter, which may duplicate or drop frames to match the requested rate. Omit to pass through decoded source frames without resampling.
+</ParamField>
+
+<ParamField path="--crop" type="string">
+  Optional FFmpeg crop expression in `w:h:x:y` form, for example `iw:840:0:0`. Applied before the fps filter. Use only to remove watermarks or UI overlays — not to reframe the character.
+</ParamField>
+
+<ParamField path="--start-time" type="string">
+  Optional video start time passed to FFmpeg as `-ss`. Accepts values like `1` or `00:00:01`.
+</ParamField>
+
+<ParamField path="--pattern" type="string" default="frame_%04d.png">
+  Output filename pattern using FFmpeg's printf-style numbering. The default produces `frame_0001.png`, `frame_0002.png`, and so on.
+</ParamField>
+
+<ParamField path="--start-number" type="number" default="1">
+  Starting frame number for the output sequence.
+</ParamField>
+
+<ParamField path="--overwrite" type="boolean">
+  Allow FFmpeg to overwrite existing output files. Without this flag, FFmpeg will refuse to write to a directory that already contains matching filenames.
+</ParamField>

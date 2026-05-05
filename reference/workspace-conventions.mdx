@@ -1,0 +1,88 @@
+---
+title: "Workspace folder layout, naming rules, and asset policy"
+description: "Full folder map for the video-to-sprite-sheet workspace, what belongs in each directory, the asset and gitignore policy, and frame naming rules."
+---
+
+The Sprite Pipeline workspace follows a fixed folder structure that separates transient scratch output from durable deliverables. Keeping to these conventions lets the tools, the viewer, and any AI assistant orient themselves without extra configuration.
+
+## Folder map
+
+| Path | Purpose |
+|---|---|
+| `Videos/` | Source animation videos. Keep originals here. |
+| `Videos/To Be Processed/` | Videos queued for pipeline work. |
+| `Videos/Processed/` | Original videos moved here after their sprites are approved and promoted. |
+| `work/extracted/<character>/<action>/` | PNG frames extracted from a source video, plus `extraction_report.json`. |
+| `work/matted/<character>/<action>/` | Transparent PNGs produced by the light-background matte tool. |
+| `work/frames/<character>/<action>_<frame-count>f_256/` | Individual `256 × 256` frame cells written by the animation pipeline. |
+| `work/previews/` | Checker-board preview sheets for visual inspection. |
+| `work/reports/` | JSON validation reports from the animation pipeline. |
+| `Final Sprite Sheets/<GameName>/<CharacterName>/<animation>/sheets/` | Promoted horizontal sprite strips ready for game integration. |
+| `Final Sprite Sheets/<GameName>/<CharacterName>/<animation>/frames/<count>f_256/` | Individual `256 × 256` PNG cells matching the promoted sheets. |
+| `Cleanup/` | Old scratch outputs, rejected experiments, and non-promoted generated artifacts. |
+| `archive/legacy-sheet-and-generation-workflow/` | Preserved files from the old prompt-and-grid workflow. |
+
+## Durable deliverables vs. scratch output
+
+The `work/` folder is scratch. Nothing in it is a long-term deliverable. Once an animation is approved, every generated artifact from that processing pass belongs either in `Final Sprite Sheets/` (approved outputs) or `Cleanup/` (everything else). The two durable stores are:
+
+- **Source videos** in `Videos/Processed/`
+- **Promoted sheets and matching frame cells** in `Final Sprite Sheets/`
+
+All other pipeline outputs — extracted frames, matted frames, previews, reports, and intermediate sheets — are regenerable from the source video and do not need to survive in version control.
+
+## Naming convention for frames
+
+Frame files must sort correctly in natural order so every tool processes them in the right sequence. Use zero-padded four-digit numbers:
+
+```text
+frame_0001.png
+frame_0002.png
+frame_0003.png
+...
+frame_0012.png
+```
+
+Do not use unpadded integers (`1.png`, `2.png`, `10.png`). Alphabetic sort puts `10.png` before `2.png`; natural sort with zero-padding avoids this.
+
+The animation pipeline writes its individual cells with two-digit padding (`frame_01.png`). The extraction tool defaults to four-digit padding (`frame_%04d.png`). The matting tool also uses four-digit padding. All three are consistent with natural sort.
+
+## Example promoted structure
+
+After a successful run for a character called `Warrior` in the game `Conquest`, the `Final Sprite Sheets/` tree looks like this:
+
+```text
+Final Sprite Sheets/
+└── Conquest/
+    └── Warrior/
+        ├── idle/
+        │   ├── sheets/
+        │   │   └── idle.png
+        │   └── frames/
+        │       └── 8f_256/
+        │           ├── run_01.png
+        │           ├── run_02.png
+        │           └── ...
+        └── attack/
+            ├── sheets/
+            │   └── attack.png
+            └── frames/
+                └── 12f_256/
+                    ├── run_01.png
+                    ├── run_02.png
+                    └── ...
+```
+
+## Asset policy and gitignore philosophy
+
+The repo excludes generated assets by default. This keeps history small and avoids committing outputs that are fully reproducible from source videos.
+
+<Warning>
+Do not commit generated videos, extracted frames, matted frames, preview sheets, JSON reports, or final sprite sheets to version control unless they are tiny, intentional reference examples that explain or test pipeline behaviour. Normal workflow assets belong outside the repo or in gitignored folders.
+</Warning>
+
+<Note>
+The `Cleanup/` folder is gitignored. It exists so rejected artifacts have a designated home on disk without cluttering the tracked tree. Move non-promoted generated outputs there freely; none of it will be committed.
+</Note>
+
+The `.gitkeep` files in `Videos/`, `work/`, `Final Sprite Sheets/`, and `Cleanup/` exist only to preserve the expected workspace shape in a fresh clone. They are not placeholders for content.

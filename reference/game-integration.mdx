@@ -1,0 +1,101 @@
+---
+title: "Use promoted sprite sheets in your 2D game renderer"
+description: "How to draw promoted sprite sheets correctly, calculate cycle duration and FPS, and keep frame-number gameplay logic in sync after re-extraction."
+---
+
+Once an animation is promoted into `Final Sprite Sheets/`, you have a horizontal PNG strip of `256 × 256` transparent-background cells ready for a 2D renderer. This page explains the correct draw formula for each export mode, how cycle duration relates to frame count and FPS, and what to check before shipping a new sheet.
+
+## Output assumptions
+
+Every sheet produced by the pipeline is a horizontal strip:
+
+- **Frame width**: `256` px
+- **Frame height**: `256` px
+- **Background**: fully transparent (RGBA)
+- **Layout**: frames run left to right, starting at x = 0
+
+Normal video outputs use `preserve-canvas` layout, which scales the full source video frame into the `256 × 256` cell. Sheets exported with `--layout-mode fit-foreground` use different positioning logic and require a different draw formula.
+
+## Draw formulas
+
+<Tabs>
+  <Tab title="Preserve-canvas (normal)">
+    Use this formula for all sheets produced with the default `preserve-canvas` layout mode. The same draw origin applies to every animation of a character — idle, attack, effect-heavy — so they all share the same apparent zoom level in-game.
+
+    ```js
+    const scale = renderWidth / frameWidth;
+    const drawX = actorPivotX - characterPivotX * scale;
+    const drawY = actorPivotY - characterPivotY * scale;
+    ```
+
+    Then call your renderer's draw function at `(drawX, drawY)` with dimensions `(renderWidth, renderHeight)`.
+
+    Keep `characterPivotX` and `characterPivotY` constant for every animation of the same character. These are the pixel coordinates of the character's logical anchor (typically hip or feet) inside the `256 × 256` source canvas.
+
+    <Note>
+      The empty transparent space around the character in each cell is intentional. It ensures that idle, attack, and effect-heavy animations with different bounding boxes all occupy the same visual position on screen and do not shift apparent zoom between clips.
+    </Note>
+  </Tab>
+  <Tab title="Fit-foreground (legacy)">
+    Use this formula only for sheets that were intentionally exported with `--layout-mode fit-foreground`. These sheets recentre and ground the visible sprite rather than preserving the source canvas.
+
+    ```js
+    const spriteGroundY = 220;
+    const spriteGroundRatio = spriteGroundY / frameHeight;
+    const drawX = actorCenterX - renderWidth / 2;
+    const drawY = actorFeetY - renderHeight * spriteGroundRatio;
+    ```
+
+    `spriteGroundY = 220` matches the pipeline's `TARGET_GROUND_Y` constant — the row inside the `256 × 256` cell where the character's feet are grounded.
+  </Tab>
+</Tabs>
+
+## Frame count and FPS
+
+Cycle duration follows directly from the frame count and playback rate:
+
+```text
+durationSeconds = frameCount / fps
+```
+
+Examples:
+
+```text
+12 frames at 16 fps = 0.75 s
+10 frames at 16 fps = 0.625 s
+```
+
+If you re-extract a video and the new frame count differs from the old one, the animation will play faster or slower at the same FPS. To preserve the original cycle duration after changing frame count:
+
+```text
+newFps = newFrameCount / oldDurationSeconds
+```
+
+For example, if an 8-frame animation at 12 fps (0.667 s) is re-extracted as 10 frames, set `newFps = 10 / 0.667 ≈ 15`.
+
+## Frame meaning
+
+Video extraction makes frame selection explicit, so the meaning of individual frames can change between pipeline runs. If your game maps gameplay state to specific frame numbers — crouch on frame 1, apex on frame 6, landing on frame 10 — write those mappings down before promoting a new sheet, and update the game logic to match.
+
+A jump animation, for example, might reserve:
+
+- **Early frames** — crouch and liftoff
+- **Middle frames** — rising, apex, and falling
+- **Final frames** — landing and recovery
+
+<Tip>
+Keep a short comment or data file alongside each promoted sheet that records which frames have gameplay meaning (invincibility, hit detection active, landing lag, etc.). Updating it at promotion time is faster than reconstructing it from a diff later.
+</Tip>
+
+## Promotion checklist
+
+Before copying an output into your game:
+
+1. Preview the sheet and any animation preview you generate from it.
+2. Confirm the JSON report `status` is `pass`.
+3. Review duplicate-frame warnings — identical adjacent frames waste frame budget.
+4. Review motion-pop warnings — large silhouette jumps between frames will read as a visual stutter.
+5. Confirm every animation for the character uses the same apparent scale.
+6. Update the animation's `frameWidth`, `frameHeight`, `frameCount`, and `fps` in your game data.
+7. Update cache-busting query strings if the game uses them (e.g. `idle.png?v=3`).
+8. Update any gameplay logic that depends on specific frame numbers.
